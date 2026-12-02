@@ -1,6 +1,7 @@
 import { deltaE2000, sRGB } from 'colorjs.io/fn'
 
 import { type Lch, toSrgb } from './color.ts'
+import { groupsOf } from './tags.ts'
 
 /**
  * CIEDE2000, the industry standard perceptual color difference. Colors are
@@ -18,21 +19,26 @@ export interface Ranked<Entry> {
   entry: Entry
   isLate: boolean
   isWinner: boolean
+  /** The groups it is the closest in. None for a winner without tags. */
+  wins: string[]
 }
 
 interface Contender {
-  /** Entries without a group compete with each other. */
-  group?: string | undefined
   guess: Lch
   guessedAt: string
   /** Nobody to hand the prize to, if it is missing. */
   person: object | undefined
+  /** Entries without tags compete with each other. */
+  tags?: readonly string[]
 }
 
+/** No tag can be blank, so this cannot be the name of one. */
+const UNTAGGED = ''
+
 /**
- * Closest guess first. Each group has a winner of its own. Ties share the
- * win, the earliest one is on top. Colors which were chosen after the
- * deadline go last and cannot win.
+ * Closest guess first. Every tag is a group with a winner of its own, and so
+ * is every tag around it. Ties share the win, the earliest one is on top.
+ * Colors which were chosen after the deadline go last and cannot win.
  */
 export function rank<Entry extends Contender>(
   entries: readonly Entry[],
@@ -45,7 +51,7 @@ export function rank<Entry extends Contender>(
     entry,
     isLate: Date.parse(entry.guessedAt) > deadline
   }))
-  if (!answer) return scored.map(i => ({ ...i, isWinner: false }))
+  if (!answer) return scored.map(i => ({ ...i, isWinner: false, wins: [] }))
   scored.sort(
     (a, b) =>
       Number(a.isLate) - Number(b.isLate) ||
@@ -53,14 +59,24 @@ export function rank<Entry extends Contender>(
       Date.parse(a.entry.guessedAt) - Date.parse(b.entry.guessedAt)
   )
   const canWin = (i: (typeof scored)[number]) => !!i.entry.person && !i.isLate
-  const best = new Map<string | undefined, number | undefined>()
-  for (const i of scored) {
-    if (canWin(i) && !best.has(i.entry.group)) {
-      best.set(i.entry.group, i.deltaE)
+  const groups = (i: (typeof scored)[number]) => {
+    const tagged = groupsOf(i.entry.tags ?? [])
+    return tagged.length > 0 ? tagged : [UNTAGGED]
+  }
+  const best = new Map<string, number | undefined>()
+  for (const i of scored.filter(canWin)) {
+    for (const group of groups(i)) {
+      if (!best.has(group)) best.set(group, i.deltaE)
     }
   }
-  return scored.map(i => ({
-    ...i,
-    isWinner: canWin(i) && i.deltaE === best.get(i.entry.group)
-  }))
+  return scored.map(i => {
+    const won = canWin(i)
+      ? groups(i).filter(group => i.deltaE === best.get(group))
+      : []
+    return {
+      ...i,
+      isWinner: won.length > 0,
+      wins: won.filter(group => group !== UNTAGGED)
+    }
+  })
 }

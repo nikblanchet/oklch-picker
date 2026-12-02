@@ -92,8 +92,8 @@ test('only lets admins use admin functions', async () => {
     admin_overview: YEAR,
     admin_set_answer: { ...YEAR, c: 0, h: 0, l: 0 },
     admin_set_deadline: { ...YEAR, deadline: '2020-01-01T00:00:00Z' },
-    admin_set_group: { ...YEAR, entry_id: randomUUID(), label: 'Work' },
-    admin_set_open: { ...YEAR, is_open: false }
+    admin_set_open: { ...YEAR, is_open: false },
+    admin_set_tags: { ...YEAR, entry_id: randomUUID(), labels: ['Work'] }
   }
   for (const [name, args] of Object.entries(calls)) {
     await rejects(db.rpc({}, name, args), /permission denied/)
@@ -331,42 +331,81 @@ test('deletes one or all entries of a year', async () => {
   equal((await overview()).entries.length, 0)
 })
 
-test('sorts entries into groups', async () => {
+test('tags entries', async () => {
   const [first, second] = [entry(), entry()]
   await submit(first)
   await submit(second)
-  const set = (entry_id: string, label: null | string, year = YEAR) =>
-    db.rpc(ADMIN, 'admin_set_group', { ...year, entry_id, label })
-  const read = async () => {
+  const set = (
+    entry_id: string,
+    labels: (null | string)[] | null,
+    year = YEAR
+  ) => db.rpc(ADMIN, 'admin_set_tags', { ...year, entry_id, labels })
+  const read = async (id = first.entry_id) => {
     const { entries } = await overview()
-    return entries.find(i => i['id'] === first.entry_id)!
+    return entries.find(i => i['id'] === id)!
   }
   const before = await read()
-  equal(before['group_name'], null)
+  deepStrictEqual(before['tags'], [])
 
-  await set(first.entry_id, ' Work ')
+  await set(first.entry_id, [' Work ', 'Friends / Choir', 'Friends', 'Work'])
   // Neither a late guess nor a change of hands
-  deepStrictEqual(await read(), { ...before, group_name: 'Work' })
-  const other = (await overview()).entries.find(
-    i => i['id'] === second.entry_id
-  )!
-  equal(other['group_name'], null)
+  deepStrictEqual(await read(), {
+    ...before,
+    tags: ['Friends/Choir', 'Work']
+  })
+  deepStrictEqual((await read(second.entry_id))['tags'], [])
 
-  // Entrants keep the group when they change their guess
+  // Entrants keep the tags when they change their guess
   await submit({ ...first, guess_h: 30 })
   await db.pg.exec(MIGRATION)
-  await set(first.entry_id, 'Friends', { contest_year: 2026 })
-  await set('nope', 'Friends')
-  await rejects(set(first.entry_id, 'a'.repeat(41)), /violates/)
-  equal((await read())['group_name'], 'Work')
+  await set(first.entry_id, ['Other'], { contest_year: 2026 })
+  await set('nope', ['Other'])
+  await rejects(set(first.entry_id, ['a'.repeat(123)]), /violates/)
+  const many = Array.from({ length: 21 }, (_, i) => `Tag ${i}`)
+  await rejects(set(first.entry_id, many), /violates/)
+  deepStrictEqual((await read())['tags'], ['Friends/Choir', 'Work'])
 
-  await set(first.entry_id, 'Friends')
-  equal((await read())['group_name'], 'Friends')
-  await set(first.entry_id, ' ')
-  equal((await read())['group_name'], null)
-  await set(first.entry_id, 'Work')
+  // The name of one tag can start with the name of another
+  await set(first.entry_id, ['Friends', 'Friends abroad', '/', ' ', null])
+  deepStrictEqual((await read())['tags'], ['Friends', 'Friends abroad'])
+  await set(first.entry_id, [])
+  deepStrictEqual((await read())['tags'], [])
+  await set(first.entry_id, ['Work'])
   await set(first.entry_id, null)
-  equal((await read())['group_name'], null)
+  deepStrictEqual((await read())['tags'], [])
+})
+
+test('turns the groups of the previous migration into tags', async () => {
+  const [first, second, third] = [entry(), entry(), entry()]
+  for (const args of [first, second, third]) await submit(args)
+  await db.rpc(ADMIN, 'admin_set_tags', {
+    ...YEAR,
+    entry_id: third.entry_id,
+    labels: ['Kept']
+  })
+  // Back to how the database was before this migration
+  await db.pg.exec(MIGRATIONS[2]!)
+  await db.pg.query(
+    `update contest.entries set group_name = $2 where id = $1`,
+    [first.entry_id, 'Work/Remote']
+  )
+  await db.pg.query(
+    `update contest.entries set group_name = 'Ignored' where id = $1`,
+    [third.entry_id]
+  )
+  await db.pg.exec(MIGRATIONS[3]!)
+  const { entries } = await overview()
+  deepStrictEqual(
+    [first, second, third].map(
+      args => entries.find(i => i['id'] === args.entry_id)!['tags']
+    ),
+    [['Work-Remote'], [], ['Kept']]
+  )
+  ok(!('group_name' in entries[0]!))
+  await rejects(
+    db.rpc(ADMIN, 'admin_set_group', { ...YEAR, entry_id: 'x', label: 'x' }),
+    /does not exist/
+  )
 })
 
 test('keeps 2026 entries for admins only', async () => {

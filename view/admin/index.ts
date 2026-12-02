@@ -2,18 +2,13 @@ import { batch, computed, effect, signal } from '@preact/signals-core'
 
 import { formatOklch, type Lch, toHex } from '../../lib/color.ts'
 import { CONTEST_YEAR } from '../../lib/config.ts'
-import {
-  cleanGroup,
-  contactKey,
-  isBlank,
-  nameKey,
-  type Person
-} from '../../lib/contest.ts'
+import { contactKey, isBlank, nameKey, type Person } from '../../lib/contest.ts'
 import { importPrivateKey, type PrivateKey } from '../../lib/crypto.ts'
 import { describe } from '../../lib/describe.ts'
 import {
   $,
   closeOnBackdropClick,
+  create,
   idleTimer,
   setCssVar,
   setText
@@ -27,6 +22,16 @@ import {
 import { parseColor } from '../../lib/parse.ts'
 import { rank, type Ranked } from '../../lib/score.ts'
 import { ApiError } from '../../lib/supabase.ts'
+import {
+  addTag,
+  adoptSpelling,
+  cleanTag,
+  compareTags,
+  groupsOf,
+  removeTag,
+  tagDepth,
+  tagName
+} from '../../lib/tags.ts'
 import { explainError, publicKey, supabase } from '../../stores/backend.ts'
 import { reset } from '../entry/index.ts'
 
@@ -53,14 +58,18 @@ const cutoff = computed(() =>
 const ranking = computed(() =>
   rank(overview.value.entries, contest.value?.answer, cutoff.value)
 )
-/** In the order of the menus. */
-const groups = computed(() =>
-  [...new Set(overview.value.entries.flatMap(i => i.group ?? []))].sort(
-    (a, b) => a.localeCompare(b)
+/** Every tag in use and the tags around them, each before the ones inside it. */
+const tags = computed(() =>
+  [...new Set(overview.value.entries.flatMap(i => groupsOf(i.tags)))].sort(
+    compareTags
   )
 )
-/** The menu of each entry, to give the focus back after painting anew. */
-const groupMenus = new Map<string, HTMLSelectElement>()
+/** The buttons of each entry, to give the focus back after painting anew. */
+const tagChips = new Map<string, HTMLElement>()
+/** Without a tag, the button which adds a new one. */
+function chipKey(id: string, tag = ''): string {
+  return `${id}/${tag}`
+}
 const countCopies = [nameKey, contactKey].map(getKey =>
   computed(() => {
     const counts = new Map<string, number>()
@@ -194,40 +203,66 @@ function toLocalInput(iso: string): string {
   return Number.isNaN(local) ? '' : new Date(local).toISOString().slice(0, 16)
 }
 
-function askGroup(): string | undefined {
-  const label = cleanGroup(
+function askTag(): string | undefined {
+  const tag = cleanTag(
     prompt(
-      'Name the group, such as Work or Friends. It is stored without encryption.'
+      'Name the tag, such as Work or Friends. It is stored without encryption.\n\nTo put it inside another tag, write both: Friends / Choir'
     ) ?? ''
   )
-  // Another spelling would split the group in two, each with a winner
-  return (
-    label &&
-    (groups.peek().find(i => i.toLowerCase() === label.toLowerCase()) ?? label)
-  )
+  return tag && adoptSpelling(tag, tags.peek())
 }
 
-async function regroup(
-  { group, id }: Entry,
-  menu: HTMLSelectElement
+async function retag(
+  { id }: Entry,
+  labels: string[],
+  tag?: string
 ): Promise<void> {
-  const known = [undefined, ...groups.peek()]
-  const label =
-    menu.selectedIndex < known.length
-      ? known[menu.selectedIndex]
-      : (askGroup() ?? group)
-  if (label !== group) {
-    const args = { entry_id: id, label: label ?? null }
-    await update({ args, name: 'admin_set_group' })
-  }
-  // Either the list was painted anew, or nothing has changed
-  if (menu.isConnected) menu.selectedIndex = known.indexOf(group)
-  else groupMenus.get(id)?.focus({ preventScroll: true })
+  await update({ args: { entry_id: id, labels }, name: 'admin_set_tags' })
+  // The list was painted anew, and the tag is gone if nobody has it any more
+  const chip = tagChips.get(chipKey(id, tag)) ?? tagChips.get(chipKey(id))
+  chip?.focus({ preventScroll: true })
 }
 
-function renderEntry({ deltaE, entry, isLate, isWinner }: Ranked<Entry>): Node {
-  const { createdAt, group, guess, guessedAt, id, person, primer, updatedAt } =
-    entry
+/** Two tags can have the same name inside different ones. */
+function labelTag(tag: string): string {
+  const name = tagName(tag)
+  const isUnique = tags.value.filter(i => tagName(i) === name).length < 2
+  return isUnique ? name : tag.replaceAll('/', ' › ')
+}
+
+function renderTags(entry: Entry, list: HTMLElement): void {
+  const { id } = entry
+  const mine = new Set(groupsOf(entry.tags))
+  for (const tag of tags.value) {
+    const chip = create('button', 'tag', list)
+    chip.type = 'button'
+    chip.textContent = tagName(tag)
+    if (tagDepth(tag) > 0) {
+      // The arrow which CSS draws would be read aloud instead
+      const outer = tagName(tag.slice(0, tag.lastIndexOf('/')))
+      chip.setAttribute('aria-label', `${tagName(tag)}, inside ${outer}`)
+      chip.classList.add('is-inside')
+    }
+    chip.setAttribute('aria-pressed', String(mine.has(tag)))
+    chip.addEventListener('click', () => {
+      const change = mine.has(tag) ? removeTag : addTag
+      void retag(entry, change(entry.tags, tag), tag)
+    })
+    tagChips.set(chipKey(id, tag), chip)
+  }
+  const fresh = create('button', 'tag is-new', list)
+  fresh.type = 'button'
+  fresh.textContent = 'New tag…'
+  fresh.addEventListener('click', () => {
+    const tag = askTag()
+    if (tag) void retag(entry, addTag(entry.tags, tag), tag)
+  })
+  tagChips.set(chipKey(id), fresh)
+}
+
+function renderEntry(ranked: Ranked<Entry>): Node {
+  const { deltaE, entry, isLate, isWinner, wins } = ranked
+  const { createdAt, guess, guessedAt, id, person, primer, updatedAt } = entry
   const [names = 0, contacts = 0] = person
     ? countCopies.map(i => i.value(person))
     : []
@@ -256,21 +291,13 @@ function renderEntry({ deltaE, entry, isLate, isWinner }: Ranked<Entry>): Node {
     '.entry_guess': summarize(guess),
     '.entry_name': person?.name ?? '🔒 No readable details',
     '.entry_primer': summarize(primer),
-    '.entry_winner': group ? `🏆 WINNER · ${group}` : '🏆 WINNER'
+    '.entry_winner': ['🏆 WINNER', wins.map(labelTag).join(', ')]
+      .filter(Boolean)
+      .join(' · ')
   })
-  const menu = $<HTMLSelectElement>('.entry_group', row)
-  menu.replaceChildren(
-    new Option('No group'),
-    ...groups.value.map(i => new Option(i)),
-    new Option('New group…')
-  )
-  menu.selectedIndex = group ? groups.value.indexOf(group) + 1 : 0
-  menu.addEventListener('change', () => {
-    void regroup(entry, menu)
-  })
-  groupMenus.set(id, menu)
+  renderTags(entry, $('.entry_tags', row))
   // The 2026 table has nowhere to keep them
-  $('.entry_grouping', row).hidden = year.value === LEGACY_YEAR
+  $('.entry_tagging', row).hidden = year.value === LEGACY_YEAR
   $('.entry_named', row).hidden = !person?.colorName
   $('.entry_winner', row).hidden = !isWinner
   $('.entry_late', row).hidden = !isLate
@@ -286,19 +313,19 @@ function renderEntry({ deltaE, entry, isLate, isWinner }: Ranked<Entry>): Node {
 }
 
 effect(() => {
-  groupMenus.clear()
+  tagChips.clear()
   $('#admin-entries').replaceChildren(...ranking.value.map(renderEntry))
   $('#admin-empty').hidden = ranking.value.length > 0
   const { skipped } = overview.value
   const late = ranking.value.filter(i => i.isLate).length
   // They compete with each other, which is rarely what the admin wants
-  const loose = groups.value.length
-    ? ranking.value.filter(i => !i.entry.group).length
+  const loose = tags.value.length
+    ? ranking.value.filter(i => i.entry.tags.length === 0).length
     : 0
   $('#admin-count').textContent =
     ranking.value.length +
     (late ? `, ${late} late` : '') +
-    (loose ? `, ${loose} without a group` : '') +
+    (loose ? `, ${loose} without a tag` : '') +
     (skipped ? `, ${skipped} malformed skipped` : '')
 })
 
