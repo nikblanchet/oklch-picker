@@ -52,11 +52,11 @@ test('ranks the closest first and shares ties', () => {
   )
 })
 
+function tagged(name: string, code: string, tags: string[], day = 1) {
+  return { ...entry(name, code, day), tags }
+}
+
 test('gives every tag its own winner', () => {
-  const tagged = (name: string, code: string, tags: string[], day = 1) => ({
-    ...entry(name, code, day),
-    tags
-  })
   const result = rank(
     [
       tagged('friend', '#ccc', ['Friends']),
@@ -87,6 +87,25 @@ test('gives every tag its own winner', () => {
   deepStrictEqual(
     others.map(i => i.wins),
     [['Work'], ['Friends']]
+  )
+})
+
+test('lets a tag and the tag around it have different winners', () => {
+  const result = rank(
+    [
+      tagged('camper', '#ccc', ['Friends/Camp']),
+      tagged('friend', '#eee', ['Friends']),
+      tagged('other camper', '#bbb', ['Friends/Camp'])
+    ],
+    ANSWER
+  )
+  deepStrictEqual(
+    result.map(i => [i.entry.name, i.wins]),
+    [
+      ['friend', ['Friends']],
+      ['camper', ['Friends/Camp']],
+      ['other camper', []]
+    ]
   )
 })
 
