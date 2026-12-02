@@ -203,6 +203,10 @@ test('shows past colors from anywhere @mobile', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#runway')).toContainText('Cloud Dancer')
   await click(page, 'Make my guess')
+  // The first screen has a link with the same name until it is replaced
+  await expect(
+    page.getByRole('heading', { name: 'Pick your color' })
+  ).toBeFocused()
   await click(page, 'See colors of yesteryear')
   await expect(
     page.getByRole('heading', { name: 'Every color since the beginning' })
