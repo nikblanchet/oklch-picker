@@ -3,13 +3,21 @@ import { deltaE2000, sRGB } from 'colorjs.io/fn'
 import { type Lch, toSrgb } from './color.ts'
 
 /**
+ * How the textile industry weighs CIEDE2000, written as 2:1:1. A lighter or
+ * darker shade of a color counts half as much as another hue. With equal
+ * weights a light yellow was closer to aqua than a dark teal was.
+ */
+const TEXTILE = { kL: 2 }
+
+/**
  * CIEDE2000, the industry standard perceptual color difference. Colors are
  * compared by their sRGB fallback: nobody wins with a color nobody can see.
  */
 export function deltaE(a: Lch, b: Lch): number {
   return deltaE2000(
     { coords: toSrgb(a), space: sRGB },
-    { coords: toSrgb(b), space: sRGB }
+    { coords: toSrgb(b), space: sRGB },
+    TEXTILE
   )
 }
 

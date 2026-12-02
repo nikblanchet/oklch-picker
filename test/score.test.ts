@@ -12,12 +12,20 @@ function entry(name: string, code: string, day = 1) {
 
 const ANSWER = parseColor('#f0efeb')!
 
-test('measures CIEDE2000', () => {
+test('measures CIEDE2000 with half the weight on lightness', () => {
   equal(deltaE(ANSWER, ANSWER), 0)
   const distance = deltaE({ c: 0, h: 0, l: 0 }, { c: 0, h: 0, l: 1 })
-  ok(Math.abs(distance - 100) < 0.01)
+  ok(Math.abs(distance - 50) < 0.01)
   const [red, blue] = [parseColor('red')!, parseColor('blue')!]
-  equal(deltaE(red, blue).toFixed(1), '55.8')
+  equal(deltaE(red, blue).toFixed(1), '52.3')
+})
+
+test('forgives a shade more than a hue', () => {
+  const aqua = parseColor('#85ced1')!
+  const [darker, greener] = [parseColor('#59aca3')!, parseColor('#74cfb8')!]
+  ok(deltaE(darker, aqua) < deltaE(greener, aqua))
+  const [yellow, teal] = [parseColor('#efad24')!, parseColor('#054075')!]
+  ok(deltaE(teal, aqua) < deltaE(yellow, aqua))
 })
 
 test('ignores the hue wrap-around', () => {

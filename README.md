@@ -61,7 +61,8 @@ in. Prefer your own device over the one entrants use.
   the future schedules the closing. Opening submissions again removes it.
 - **Set the color** as HEX or any CSS color. No entries are accepted while it
   is set. Entries are ranked by CIEDE2000 between sRGB colors; wider gamut
-  guesses are mapped to sRGB first.
+  guesses are mapped to sRGB first. Lightness has half the weight, as in the
+  textile industry (2:1:1): a shade too dark costs less than a wrong hue.
 - **Two colors?** Set one, note its winner, then set the other.
 - **Several circles?** Pick a group, such as Work or Friends, for every entry.
   Each group gets a winner of its own, and so do the entries left without a
