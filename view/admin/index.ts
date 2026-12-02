@@ -2,7 +2,13 @@ import { batch, computed, effect, signal } from '@preact/signals-core'
 
 import { formatOklch, type Lch, toHex } from '../../lib/color.ts'
 import { CONTEST_YEAR } from '../../lib/config.ts'
-import { contactKey, isBlank, nameKey, type Person } from '../../lib/contest.ts'
+import {
+  cleanGroup,
+  contactKey,
+  isBlank,
+  nameKey,
+  type Person
+} from '../../lib/contest.ts'
 import { importPrivateKey, type PrivateKey } from '../../lib/crypto.ts'
 import { describe } from '../../lib/describe.ts'
 import {
@@ -47,6 +53,14 @@ const cutoff = computed(() =>
 const ranking = computed(() =>
   rank(overview.value.entries, contest.value?.answer, cutoff.value)
 )
+/** In the order of the menus. */
+const groups = computed(() =>
+  [...new Set(overview.value.entries.flatMap(i => i.group ?? []))].sort(
+    (a, b) => a.localeCompare(b)
+  )
+)
+/** The menu of each entry, to give the focus back after painting anew. */
+const groupMenus = new Map<string, HTMLSelectElement>()
 const countCopies = [nameKey, contactKey].map(getKey =>
   computed(() => {
     const counts = new Map<string, number>()
@@ -180,8 +194,40 @@ function toLocalInput(iso: string): string {
   return Number.isNaN(local) ? '' : new Date(local).toISOString().slice(0, 16)
 }
 
+function askGroup(): string | undefined {
+  const label = cleanGroup(
+    prompt(
+      'Name the group, such as Work or Friends. It is stored without encryption.'
+    ) ?? ''
+  )
+  // Another spelling would split the group in two, each with a winner
+  return (
+    label &&
+    (groups.peek().find(i => i.toLowerCase() === label.toLowerCase()) ?? label)
+  )
+}
+
+async function regroup(
+  { group, id }: Entry,
+  menu: HTMLSelectElement
+): Promise<void> {
+  const known = [undefined, ...groups.peek()]
+  const label =
+    menu.selectedIndex < known.length
+      ? known[menu.selectedIndex]
+      : (askGroup() ?? group)
+  if (label !== group) {
+    const args = { entry_id: id, label: label ?? null }
+    await update({ args, name: 'admin_set_group' })
+  }
+  // Either the list was painted anew, or nothing has changed
+  if (menu.isConnected) menu.selectedIndex = known.indexOf(group)
+  else groupMenus.get(id)?.focus({ preventScroll: true })
+}
+
 function renderEntry({ deltaE, entry, isLate, isWinner }: Ranked<Entry>): Node {
-  const { createdAt, guess, guessedAt, id, person, primer, updatedAt } = entry
+  const { createdAt, group, guess, guessedAt, id, person, primer, updatedAt } =
+    entry
   const [names = 0, contacts = 0] = person
     ? countCopies.map(i => i.value(person))
     : []
@@ -209,8 +255,22 @@ function renderEntry({ deltaE, entry, isLate, isWinner }: Ranked<Entry>): Node {
     '.entry_delta': deltaE === undefined ? '' : `Delta-E: ${deltaE.toFixed(2)}`,
     '.entry_guess': summarize(guess),
     '.entry_name': person?.name ?? '🔒 No readable details',
-    '.entry_primer': summarize(primer)
+    '.entry_primer': summarize(primer),
+    '.entry_winner': group ? `🏆 WINNER · ${group}` : '🏆 WINNER'
   })
+  const menu = $<HTMLSelectElement>('.entry_group', row)
+  menu.replaceChildren(
+    new Option('No group'),
+    ...groups.value.map(i => new Option(i)),
+    new Option('New group…')
+  )
+  menu.selectedIndex = group ? groups.value.indexOf(group) + 1 : 0
+  menu.addEventListener('change', () => {
+    void regroup(entry, menu)
+  })
+  groupMenus.set(id, menu)
+  // The 2026 table has nowhere to keep them
+  $('.entry_grouping', row).hidden = year.value === LEGACY_YEAR
   $('.entry_named', row).hidden = !person?.colorName
   $('.entry_winner', row).hidden = !isWinner
   $('.entry_late', row).hidden = !isLate
@@ -226,13 +286,19 @@ function renderEntry({ deltaE, entry, isLate, isWinner }: Ranked<Entry>): Node {
 }
 
 effect(() => {
+  groupMenus.clear()
   $('#admin-entries').replaceChildren(...ranking.value.map(renderEntry))
   $('#admin-empty').hidden = ranking.value.length > 0
   const { skipped } = overview.value
   const late = ranking.value.filter(i => i.isLate).length
+  // They compete with each other, which is rarely what the admin wants
+  const loose = groups.value.length
+    ? ranking.value.filter(i => !i.entry.group).length
+    : 0
   $('#admin-count').textContent =
     ranking.value.length +
     (late ? `, ${late} late` : '') +
+    (loose ? `, ${loose} without a group` : '') +
     (skipped ? `, ${skipped} malformed skipped` : '')
 })
 

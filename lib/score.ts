@@ -21,6 +21,8 @@ export interface Ranked<Entry> {
 }
 
 interface Contender {
+  /** Entries without a group compete with each other. */
+  group?: string | undefined
   guess: Lch
   guessedAt: string
   /** Nobody to hand the prize to, if it is missing. */
@@ -28,8 +30,9 @@ interface Contender {
 }
 
 /**
- * Closest guess first. Ties share the win, the earliest one is on top.
- * Colors which were chosen after the deadline go last and cannot win.
+ * Closest guess first. Each group has a winner of its own. Ties share the
+ * win, the earliest one is on top. Colors which were chosen after the
+ * deadline go last and cannot win.
  */
 export function rank<Entry extends Contender>(
   entries: readonly Entry[],
@@ -50,6 +53,14 @@ export function rank<Entry extends Contender>(
       Date.parse(a.entry.guessedAt) - Date.parse(b.entry.guessedAt)
   )
   const canWin = (i: (typeof scored)[number]) => !!i.entry.person && !i.isLate
-  const best = scored.find(canWin)?.deltaE
-  return scored.map(i => ({ ...i, isWinner: canWin(i) && i.deltaE === best }))
+  const best = new Map<string | undefined, number | undefined>()
+  for (const i of scored) {
+    if (canWin(i) && !best.has(i.entry.group)) {
+      best.set(i.entry.group, i.deltaE)
+    }
+  }
+  return scored.map(i => ({
+    ...i,
+    isWinner: canWin(i) && i.deltaE === best.get(i.entry.group)
+  }))
 }

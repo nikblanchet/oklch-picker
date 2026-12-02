@@ -59,6 +59,61 @@ test('ranks entries @mobile', async ({ page }) => {
   await expect(page.locator('#admin-answer')).toContainText('Not set')
 })
 
+test('picks a winner in every group @mobile', async ({ backend, page }) => {
+  await logIn(page)
+  await page.getByLabel('Pantone’s color').fill('#d98a7a')
+  page.once('dialog', dialog => dialog.accept())
+  await click(page, 'Set as Pantone')
+  const rows = page.locator('.entry')
+  const menus = page.getByLabel('Group')
+  const winners = page.locator('.entry_winner:visible')
+  const count = page.locator('#admin-count')
+  const name = async (menu: 'first' | 'last', label: string) => {
+    page.once('dialog', dialog => dialog.accept(label))
+    await menus[menu]().selectOption('New group…')
+  }
+  await expect(rows.first()).toContainText('Alice')
+  await expect(winners).toHaveText(['🏆 WINNER'])
+
+  await menus.first().focus()
+  await name('first', ' Work ')
+  await expect(winners).toHaveText(['🏆 WINNER · Work', '🏆 WINNER'])
+  await expect(count).toHaveText('2, 1 without a group')
+  await expect(menus.first()).toBeFocused()
+
+  // Another spelling of the same group
+  await name('last', 'WORK')
+  await expect(winners).toHaveText(['🏆 WINNER · Work'])
+  await expect(count).toHaveText('2')
+  expect((await entries(backend)).map(i => i['group_name'])).toEqual([
+    'Work',
+    'Work'
+  ])
+
+  await name('last', XSS)
+  await expect(winners).toHaveText(['🏆 WINNER · Work', `🏆 WINNER · ${XSS}`])
+  await expect(menus.first().locator('option')).toHaveText([
+    'No group',
+    XSS,
+    'Work',
+    'New group…'
+  ])
+  await expect(page.locator('dialog img')).toHaveCount(0)
+
+  page.once('dialog', dialog => dialog.dismiss())
+  await menus.last().selectOption('New group…')
+  await expect(menus.last()).toHaveValue(XSS)
+  await menus.first().selectOption('No group')
+  await expect(count).toHaveText('2, 1 without a group')
+
+  const requests = backend.log.length
+  await backend.db.pg.exec('delete from auth.sessions')
+  await menus.first().selectOption(XSS)
+  await expect(page.locator('#admin [role=alert]')).toContainText('expired')
+  await expect(menus.first()).toHaveValue('No group')
+  expect(backend.log.slice(requests)).toEqual(['/rest/v1/rpc/admin_set_group'])
+})
+
 test.describe(() => {
   test.use({ timezoneId: 'America/Los_Angeles' })
 
@@ -209,6 +264,7 @@ test('reads 2026 entries', async ({ page }) => {
     '1, 1 malformed skipped'
   )
   await expect(page.getByLabel('Closing time')).toBeHidden()
+  await expect(page.getByLabel('Group')).toBeHidden()
 })
 
 test('survives clicks while loading', async ({ context, page }) => {
