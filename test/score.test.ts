@@ -60,28 +60,60 @@ test('ranks the closest first and shares ties', () => {
   )
 })
 
-test('gives every group its own winner', () => {
-  const grouped = (name: string, code: string, group?: string, day = 1) => ({
-    ...entry(name, code, day),
-    group
-  })
+function tagged(name: string, code: string, tags: string[], day = 1) {
+  return { ...entry(name, code, day), tags }
+}
+
+test('gives every tag its own winner', () => {
   const result = rank(
     [
-      grouped('friend', '#ccc', 'Friends'),
-      grouped('tie', '#ccc', 'Friends', 2),
-      grouped('late', '#f0efeb', 'Friends', 4),
-      grouped('junk', '#f0efeb', 'Friends'),
-      grouped('second', '#ddd', 'Work'),
-      grouped('colleague', '#eee', 'Work'),
-      grouped('loner', 'red'),
-      grouped('stray', 'blue')
+      tagged('friend', '#ccc', ['Friends']),
+      tagged('tie', '#ccc', ['Friends'], 2),
+      tagged('late', '#f0efeb', ['Friends'], 4),
+      tagged('junk', '#f0efeb', ['Friends', 'Work']),
+      tagged('camper', '#bbb', ['Friends/Camp']),
+      tagged('second', '#ddd', ['Work']),
+      tagged('both', '#eee', ['Work', 'Friends/Camp/Kitchen']),
+      tagged('loner', 'red', []),
+      tagged('stray', 'blue', [])
     ],
     ANSWER,
     '2026-11-03T00:00:00Z'
   )
   deepStrictEqual(
-    result.filter(i => i.isWinner).map(i => i.entry.name),
-    ['colleague', 'friend', 'tie', 'loner']
+    result.filter(i => i.isWinner).map(i => [i.entry.name, i.wins]),
+    [
+      // Whoever is in the kitchen is in the camp and a friend too
+      ['both', ['Friends', 'Friends/Camp', 'Friends/Camp/Kitchen', 'Work']],
+      ['loner', []]
+    ]
+  )
+  const [friend, both] = ['friend', 'both'].map(
+    name => result.find(i => i.entry.name === name)!.entry
+  )
+  const others = rank([friend!, { ...both!, tags: ['Work'] }], ANSWER)
+  deepStrictEqual(
+    others.map(i => i.wins),
+    [['Work'], ['Friends']]
+  )
+})
+
+test('lets a tag and the tag around it have different winners', () => {
+  const result = rank(
+    [
+      tagged('camper', '#ccc', ['Friends/Camp']),
+      tagged('friend', '#eee', ['Friends']),
+      tagged('other camper', '#bbb', ['Friends/Camp'])
+    ],
+    ANSWER
+  )
+  deepStrictEqual(
+    result.map(i => [i.entry.name, i.wins]),
+    [
+      ['friend', ['Friends']],
+      ['camper', ['Friends/Camp']],
+      ['other camper', []]
+    ]
   )
 })
 
@@ -93,7 +125,8 @@ test('keeps the order until there is an answer', () => {
       deltaE: undefined,
       entry: i,
       isLate: false,
-      isWinner: false
+      isWinner: false,
+      wins: []
     }))
   )
   deepStrictEqual(rank([], ANSWER), [])

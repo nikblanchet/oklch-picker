@@ -59,59 +59,80 @@ test('ranks entries @mobile', async ({ page }) => {
   await expect(page.locator('#admin-answer')).toContainText('Not set')
 })
 
-test('picks a winner in every group @mobile', async ({ backend, page }) => {
+test('picks a winner for every tag @mobile', async ({ backend, page }) => {
   await logIn(page)
   await page.getByLabel('Pantone’s color').fill('#d98a7a')
   page.once('dialog', dialog => dialog.accept())
   await click(page, 'Set as Pantone')
   const rows = page.locator('.entry')
-  const menus = page.getByLabel('Group')
+  const [alice, other] = [rows.first(), rows.last()]
   const winners = page.locator('.entry_winner:visible')
   const count = page.locator('#admin-count')
-  const name = async (menu: 'first' | 'last', label: string) => {
-    page.once('dialog', dialog => dialog.accept(label))
-    await menus[menu]().selectOption('New group…')
+  const chip = (row: typeof alice, name: string) =>
+    row.getByRole('button', { exact: true, name })
+  const create = async (row: typeof alice, name: string) => {
+    page.once('dialog', dialog => dialog.accept(name))
+    await row.getByRole('button', { name: 'New tag' }).click()
   }
-  await expect(rows.first()).toContainText('Alice')
+  const stored = async () => (await entries(backend)).map(i => i['tags'])
+  const CAMP = 'Camp, inside Friends'
+  await expect(alice).toContainText('Alice')
   await expect(winners).toHaveText(['🏆 WINNER'])
 
-  await menus.first().focus()
-  await name('first', ' Work ')
+  await create(alice, ' Work ')
   await expect(winners).toHaveText(['🏆 WINNER · Work', '🏆 WINNER'])
-  await expect(count).toHaveText('2, 1 without a group')
-  await expect(menus.first()).toBeFocused()
+  await expect(count).toHaveText('2, 1 without a tag')
+  await expect(chip(alice, 'Work')).toHaveAttribute('aria-pressed', 'true')
+  await expect(chip(alice, 'Work')).toBeFocused()
+  await expect(chip(other, 'Work')).toHaveAttribute('aria-pressed', 'false')
 
-  // Another spelling of the same group
-  await name('last', 'WORK')
-  await expect(winners).toHaveText(['🏆 WINNER · Work'])
+  // A tag inside a tag, in another spelling of the outer one
+  await create(alice, 'Friends / Camp')
+  await create(other, 'FRIENDS')
+  // The closest friend is in the camp and at work as well
+  await expect(winners).toHaveText(['🏆 WINNER · Friends, Camp, Work'])
+  await expect(alice.locator('.tag')).toHaveText([
+    'Friends',
+    'Camp',
+    'Work',
+    'New tag…'
+  ])
+  expect(await stored()).toEqual([['Friends/Camp', 'Work'], ['Friends']])
   await expect(count).toHaveText('2')
-  expect((await entries(backend)).map(i => i['group_name'])).toEqual([
-    'Work',
-    'Work'
-  ])
 
-  await name('last', XSS)
-  await expect(winners).toHaveText(['🏆 WINNER · Work', `🏆 WINNER · ${XSS}`])
-  await expect(menus.first().locator('option')).toHaveText([
-    'No group',
-    XSS,
-    'Work',
-    'New group…'
+  // Whoever is in the camp is a friend, but not the other way around
+  await chip(other, CAMP).click()
+  await expect(chip(other, 'Friends')).toHaveAttribute('aria-pressed', 'true')
+  await chip(alice, 'Friends').click()
+  await expect(chip(alice, CAMP)).toHaveAttribute('aria-pressed', 'false')
+  await expect(chip(alice, 'Friends')).toBeFocused()
+  expect(await stored()).toEqual([['Work'], ['Friends/Camp']])
+  await expect(winners).toHaveText([
+    '🏆 WINNER · Work',
+    '🏆 WINNER · Friends, Camp'
   ])
+  await chip(other, CAMP).click()
+  expect(await stored()).toEqual([['Work'], ['Friends']])
+  // Nobody is in the camp any more, so it is gone
+  await expect(other.locator('.tag')).toHaveText([
+    'Friends',
+    'Work',
+    'New tag…'
+  ])
+  await expect(other.getByRole('button', { name: 'New tag' })).toBeFocused()
+
+  await create(other, XSS)
+  await expect(chip(other, XSS)).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('dialog img')).toHaveCount(0)
-
   page.once('dialog', dialog => dialog.dismiss())
-  await menus.last().selectOption('New group…')
-  await expect(menus.last()).toHaveValue(XSS)
-  await menus.first().selectOption('No group')
-  await expect(count).toHaveText('2, 1 without a group')
+  await other.getByRole('button', { name: 'New tag' }).click()
 
   const requests = backend.log.length
   await backend.db.pg.exec('delete from auth.sessions')
-  await menus.first().selectOption(XSS)
+  await chip(alice, 'Friends').click()
   await expect(page.locator('#admin [role=alert]')).toContainText('expired')
-  await expect(menus.first()).toHaveValue('No group')
-  expect(backend.log.slice(requests)).toEqual(['/rest/v1/rpc/admin_set_group'])
+  await expect(chip(alice, 'Friends')).toHaveAttribute('aria-pressed', 'false')
+  expect(backend.log.slice(requests)).toEqual(['/rest/v1/rpc/admin_set_tags'])
 })
 
 test.describe(() => {
@@ -264,7 +285,7 @@ test('reads 2026 entries', async ({ page }) => {
     '1, 1 malformed skipped'
   )
   await expect(page.getByLabel('Closing time')).toBeHidden()
-  await expect(page.getByLabel('Group')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'New tag' })).toBeHidden()
 })
 
 test('survives clicks while loading', async ({ context, page }) => {

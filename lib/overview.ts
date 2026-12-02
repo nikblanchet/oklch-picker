@@ -1,14 +1,9 @@
 /** Turns the admin API response, which is untrusted, into typed entries. */
 import { type Lch, normalize } from './color.ts'
-import {
-  cleanGroup,
-  cleanPerson,
-  isBlank,
-  type Person,
-  sealContext
-} from './contest.ts'
+import { cleanPerson, isBlank, type Person, sealContext } from './contest.ts'
 import { type PrivateKey, unseal } from './crypto.ts'
 import { decryptLegacy } from './legacy-crypto.ts'
+import { normalizeTags } from './tags.ts'
 import { isLch, isPerson, isRecord } from './validate.ts'
 
 export const LEGACY_YEAR = 2026
@@ -22,8 +17,6 @@ export interface Contest {
 
 export interface Entry {
   createdAt: string
-  /** Set by the admin. Each group has its own winner. */
-  group: string | undefined
   guess: Lch
   /** When the color was last changed. */
   guessedAt: string
@@ -31,6 +24,8 @@ export interface Entry {
   /** Missing when the key in use does not reveal anybody. */
   person: Person | undefined
   primer: Lch
+  /** Set by the admin. Each of them, and each tag around them, has a winner. */
+  tags: string[]
   updatedAt: string
   year: number
 }
@@ -76,13 +71,10 @@ async function readEntry(row: Row, key: PrivateKey): Promise<Entry[]> {
   if (!guess || !primer) return []
   const id = String(row['id'])
   const year = Number(row['year'])
+  const tags = row['tags']
   return [
     {
       createdAt: String(row['created_at']),
-      group:
-        typeof row['group_name'] === 'string'
-          ? cleanGroup(row['group_name'])
-          : undefined,
       guess,
       guessedAt: String(row['guessed_at'] ?? row['updated_at']),
       id,
@@ -90,6 +82,9 @@ async function readEntry(row: Row, key: PrivateKey): Promise<Entry[]> {
         unseal(key, sealContext(year, id), String(row['sealed']))
       ),
       primer,
+      tags: normalizeTags(
+        Array.isArray(tags) ? tags.filter(i => typeof i === 'string') : []
+      ),
       updatedAt: String(row['updated_at']),
       year
     }
@@ -103,7 +98,6 @@ async function readLegacyEntry(row: Row): Promise<Entry[]> {
   return [
     {
       createdAt: String(row['created_at']),
-      group: undefined,
       guess,
       guessedAt: String(row['created_at']),
       id: String(row['id']),
@@ -115,6 +109,7 @@ async function readLegacyEntry(row: Row): Promise<Entry[]> {
         return { contact, name }
       }),
       primer,
+      tags: [],
       updatedAt: String(row['created_at']),
       year: LEGACY_YEAR
     }

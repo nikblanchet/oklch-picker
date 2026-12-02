@@ -83,7 +83,7 @@
 }
 
 /* It has to look different from a name which contains the same words.
-   Only the name of a group which is longer than the line breaks it. */
+   Only the names of tags which are longer than the line break it. */
 .entry_winner,
 .entry_late {
   display: inline-block;
@@ -101,15 +101,49 @@
   font-size: 16px;
 }
 
-.entry_grouping {
+.entry_tagging {
   display: flex;
   gap: 8px;
-  align-items: center;
-  min-width: 0;
-  white-space: nowrap;
+  align-items: baseline;
+  margin-block: 6px 10px;
+
+  & > strong {
+    flex: none;
+  }
 }
 
-.entry_group {
+.entry_tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   min-width: 0;
-  padding: 8px 12px;
+}
+
+/* Pressed while the entry is in the group */
+.tag {
+  max-width: 100%;
+  padding: 7px 12px;
+  font-weight: 500;
+  background: var(--field);
+  border: 1px solid var(--pencil);
+
+  &:hover {
+    background: var(--paper);
+  }
+
+  &[aria-pressed='true'] {
+    color: var(--paper);
+    background: var(--ink);
+    border-color: var(--ink);
+  }
+
+  /* It is inside the tag before it */
+  &.is-inside::before {
+    content: '› ';
+  }
+
+  &.is-new {
+    color: var(--pencil);
+    border-style: dashed;
+  }
 }

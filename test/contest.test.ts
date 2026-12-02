@@ -4,11 +4,10 @@ import { test } from 'node:test'
 import {
   COLOR_NAME_MAX_LENGTH,
   CONTACT_MAX_LENGTH,
-  GROUP_MAX_LENGTH,
-  NAME_MAX_LENGTH
+  NAME_MAX_LENGTH,
+  TAG_MAX_LENGTH
 } from '../lib/config.ts'
 import {
-  cleanGroup,
   cleanPerson,
   contactKey,
   countMatches,
@@ -41,12 +40,6 @@ test('drops blank color names', () => {
   const person = { contact: 'a', name: 'b' }
   deepStrictEqual(cleanPerson({ ...person, colorName: ' \u{3164}' }), person)
   equal(cleanPerson({ ...person, colorName: ' c\u{202E}' }).colorName, 'c')
-})
-
-test('cleans group labels', () => {
-  equal(cleanGroup(' Work\u{202E} '), 'Work')
-  equal(cleanGroup(' \u{200B}\u{3164}'), undefined)
-  equal(cleanGroup('a'.repeat(99))!.length, GROUP_MAX_LENGTH)
 })
 
 test('sees through invisible characters', () => {
@@ -93,13 +86,15 @@ test('goes all the way to the database and back', async () => {
   const [entry] = (await read(2027)).entries
   deepStrictEqual([entry!.person, entry!.guess], [person, color])
 
-  equal(entry!.group, undefined)
-  await db.rpc({ userId: ADMIN_ID }, 'admin_set_group', {
+  deepStrictEqual(entry!.tags, [])
+  // The worst case for size again: three names inside each other
+  const long = Array.from({ length: 3 }, () => '語'.repeat(TAG_MAX_LENGTH))
+  await db.rpc({ userId: ADMIN_ID }, 'admin_set_tags', {
     contest_year: 2027,
     entry_id: entry!.id,
-    label: '語'.repeat(GROUP_MAX_LENGTH)
+    labels: ['Work', long.join(' / '), long[0]]
   })
-  equal((await read(2027)).entries[0]!.group, '語'.repeat(GROUP_MAX_LENGTH))
+  deepStrictEqual((await read(2027)).entries[0]!.tags, ['Work', long.join('/')])
 
   // A ciphertext copied into another row must not be readable
   await send()

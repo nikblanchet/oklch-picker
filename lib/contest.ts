@@ -3,7 +3,6 @@ import type { Lch } from './color.ts'
 import {
   COLOR_NAME_MAX_LENGTH,
   CONTACT_MAX_LENGTH,
-  GROUP_MAX_LENGTH,
   NAME_MAX_LENGTH
 } from './config.ts'
 import { seal } from './crypto.ts'
@@ -41,7 +40,7 @@ export function createTicket(): Ticket {
 /** Control, bidi and invisible characters can spoof other people’s names. */
 const UNSAFE = /[\p{Cc}\p{Cs}\p{Bidi_Control}\u{200B}\u{2060}\u{FEFF}]/gu
 
-function cleanText(text: string, maxLength: number): string {
+export function cleanText(text: string, maxLength: number): string {
   return text.slice(0, maxLength).replace(UNSAFE, ' ').trim()
 }
 
@@ -79,12 +78,6 @@ export function cleanPerson({ colorName = '', contact, name }: Person): Person {
     contact: cleanText(contact, CONTACT_MAX_LENGTH),
     name: cleanText(name, NAME_MAX_LENGTH)
   }
-}
-
-/** The label of a group, such as “Work”. A blank one means no group. */
-export function cleanGroup(label: string): string | undefined {
-  const clean = cleanText(label, GROUP_MAX_LENGTH)
-  return isBlank(clean) ? undefined : clean
 }
 
 /** Binds a ciphertext to its row, so it cannot be moved to another entry. */
