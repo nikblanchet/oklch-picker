@@ -77,7 +77,8 @@ in. Prefer your own device over the one entrants use.
 
 1. Resume the Supabase project.
 2. Update dependencies: `pnpm update --latest`, `pnpm audit`, `pnpm test`.
-3. Add last year’s color to `lib/winners.ts` and its chip to `pantone/`.
+3. Add last year’s color to `lib/winners.ts`, and its chip and Pantone’s
+   numbers to `pantone/`.
 4. Bump `CONTEST_YEAR` in `lib/config.ts` and deploy.
 5. Press “Open submissions” in the admin panel.
 
@@ -154,5 +155,8 @@ in-memory Postgres. Set `CHROMIUM_PATH` to use an installed Chromium.
 - `build/` has Vite plugins for placeholders, CSP and the service worker.
 - `pantone/` keeps Pantone’s chip of every Color of the Year for reference,
   named like `2027_14-4812-TCX.png`. The site neither shows nor ships them.
+  `colors.json` lists what Pantone says about each color, when it was read
+  and how far to trust it. Call an entry `verified` only after reading the
+  numbers in Pantone Connect and checking that the chip shows the same hex.
 - The fonts are subsets of Bodoni Moda and Jost under
   [their license](./view/base/fonts/OFL.txt).
