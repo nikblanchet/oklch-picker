@@ -92,6 +92,7 @@ test('only lets admins use admin functions', async () => {
     admin_overview: YEAR,
     admin_set_answer: { ...YEAR, c: 0, h: 0, l: 0 },
     admin_set_deadline: { ...YEAR, deadline: '2020-01-01T00:00:00Z' },
+    admin_set_group: { ...YEAR, entry_id: randomUUID(), label: 'Work' },
     admin_set_open: { ...YEAR, is_open: false }
   }
   for (const [name, args] of Object.entries(calls)) {
@@ -328,6 +329,44 @@ test('deletes one or all entries of a year', async () => {
   equal((await overview()).entries.length, 1)
   await remove(2027, null)
   equal((await overview()).entries.length, 0)
+})
+
+test('sorts entries into groups', async () => {
+  const [first, second] = [entry(), entry()]
+  await submit(first)
+  await submit(second)
+  const set = (entry_id: string, label: null | string, year = YEAR) =>
+    db.rpc(ADMIN, 'admin_set_group', { ...year, entry_id, label })
+  const read = async () => {
+    const { entries } = await overview()
+    return entries.find(i => i['id'] === first.entry_id)!
+  }
+  const before = await read()
+  equal(before['group_name'], null)
+
+  await set(first.entry_id, ' Work ')
+  // Neither a late guess nor a change of hands
+  deepStrictEqual(await read(), { ...before, group_name: 'Work' })
+  const other = (await overview()).entries.find(
+    i => i['id'] === second.entry_id
+  )!
+  equal(other['group_name'], null)
+
+  // Entrants keep the group when they change their guess
+  await submit({ ...first, guess_h: 30 })
+  await db.pg.exec(MIGRATION)
+  await set(first.entry_id, 'Friends', { contest_year: 2026 })
+  await set('nope', 'Friends')
+  await rejects(set(first.entry_id, 'a'.repeat(41)), /violates/)
+  equal((await read())['group_name'], 'Work')
+
+  await set(first.entry_id, 'Friends')
+  equal((await read())['group_name'], 'Friends')
+  await set(first.entry_id, ' ')
+  equal((await read())['group_name'], null)
+  await set(first.entry_id, 'Work')
+  await set(first.entry_id, null)
+  equal((await read())['group_name'], null)
 })
 
 test('keeps 2026 entries for admins only', async () => {

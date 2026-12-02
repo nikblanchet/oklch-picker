@@ -1,6 +1,12 @@
 /** Turns the admin API response, which is untrusted, into typed entries. */
 import { type Lch, normalize } from './color.ts'
-import { cleanPerson, isBlank, type Person, sealContext } from './contest.ts'
+import {
+  cleanGroup,
+  cleanPerson,
+  isBlank,
+  type Person,
+  sealContext
+} from './contest.ts'
 import { type PrivateKey, unseal } from './crypto.ts'
 import { decryptLegacy } from './legacy-crypto.ts'
 import { isLch, isPerson, isRecord } from './validate.ts'
@@ -16,6 +22,8 @@ export interface Contest {
 
 export interface Entry {
   createdAt: string
+  /** Set by the admin. Each group has its own winner. */
+  group: string | undefined
   guess: Lch
   /** When the color was last changed. */
   guessedAt: string
@@ -71,6 +79,10 @@ async function readEntry(row: Row, key: PrivateKey): Promise<Entry[]> {
   return [
     {
       createdAt: String(row['created_at']),
+      group:
+        typeof row['group_name'] === 'string'
+          ? cleanGroup(row['group_name'])
+          : undefined,
       guess,
       guessedAt: String(row['guessed_at'] ?? row['updated_at']),
       id,
@@ -91,6 +103,7 @@ async function readLegacyEntry(row: Row): Promise<Entry[]> {
   return [
     {
       createdAt: String(row['created_at']),
+      group: undefined,
       guess,
       guessedAt: String(row['created_at']),
       id: String(row['id']),

@@ -63,6 +63,9 @@ in. Prefer your own device over the one entrants use.
   is set. Entries are ranked by CIEDE2000 between sRGB colors; wider gamut
   guesses are mapped to sRGB first.
 - **Two colors?** Set one, note its winner, then set the other.
+- **Several circles?** Pick a group, such as Work or Friends, for every entry.
+  Each group gets a winner of its own, and so do the entries left without a
+  group. A group exists for as long as an entry is in it.
 - **Delete the entries** once the prize is handed out. Only pause the Supabase
   project after that: the admin panel needs it too.
 
@@ -90,7 +93,8 @@ guesses.
   check an allowlist and require a session younger than an hour.
 - **Names, contacts and color names** are encrypted in the browser to the admin’s public key
   (ECDH P-256, HKDF, AES-256-GCM) and bound to their row. Colors and
-  timestamps are not encrypted.
+  timestamps are not encrypted. Neither are the groups, so name them after
+  circles of people, never after a person.
 - **IP addresses** are hashed for rate limiting. Whoever has database access
   could reverse them. They are purged after a day of activity and whenever you
   close submissions by hand, set the color or delete all entries.

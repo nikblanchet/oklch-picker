@@ -52,6 +52,31 @@ test('ranks the closest first and shares ties', () => {
   )
 })
 
+test('gives every group its own winner', () => {
+  const grouped = (name: string, code: string, group?: string, day = 1) => ({
+    ...entry(name, code, day),
+    group
+  })
+  const result = rank(
+    [
+      grouped('friend', '#ccc', 'Friends'),
+      grouped('tie', '#ccc', 'Friends', 2),
+      grouped('late', '#f0efeb', 'Friends', 4),
+      grouped('junk', '#f0efeb', 'Friends'),
+      grouped('second', '#ddd', 'Work'),
+      grouped('colleague', '#eee', 'Work'),
+      grouped('loner', 'red'),
+      grouped('stray', 'blue')
+    ],
+    ANSWER,
+    '2026-11-03T00:00:00Z'
+  )
+  deepStrictEqual(
+    result.filter(i => i.isWinner).map(i => i.entry.name),
+    ['colleague', 'friend', 'tie', 'loner']
+  )
+})
+
 test('keeps the order until there is an answer', () => {
   const entries = [entry('b', 'red'), entry('a', 'blue')]
   deepStrictEqual(

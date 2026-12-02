@@ -35,6 +35,7 @@
 
 .admin_entries {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-top: 16px;
   counter-reset: entry;
@@ -81,12 +82,14 @@
   }
 }
 
-/* It has to look different from a name which contains the same words */
+/* It has to look different from a name which contains the same words.
+   Only the name of a group which is longer than the line breaks it. */
 .entry_winner,
 .entry_late {
-  padding: 2px 8px;
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 8px;
   color: var(--paper);
-  white-space: nowrap;
   background: var(--ink);
 }
 
@@ -96,4 +99,17 @@
 
 .entry_delta {
   font-size: 16px;
+}
+
+.entry_grouping {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.entry_group {
+  min-width: 0;
+  padding: 8px 12px;
 }
