@@ -191,7 +191,9 @@ test.describe('own phone', () => {
     await submit(newer, 'Alice', 'alice@example.com')
     await newer.close()
 
-    await page.reload()
+    // It already reloads itself to show the entry of the newer tab, and
+    // Firefox aborts a reload which starts in the middle of that
+    await expect(() => page.reload()).toPass()
     await expect(page.getByText('By Alice')).toBeVisible()
     await pick(page)
     await submit(page, 'Alice', 'alice@example.com')
